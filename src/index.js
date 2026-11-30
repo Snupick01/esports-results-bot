@@ -1,21 +1,5 @@
-import { allowedChats } from './access.js';
-import { checkAlerts, digestText } from './alerts.js';
+import { checkAlerts, sendDueRecaps } from './alerts.js';
 import { handleUpdate } from './commands.js';
-import { allChats, resultsSince } from './db.js';
-import { sendText } from './telegram.js';
-
-export const DIGEST_CRON = '0 8 * * *';
-
-export async function sendDigests(env, now = new Date()) {
-  const since = new Date(now.getTime() - 24 * 60 * 60 * 1000).toISOString();
-  const rows = await resultsSince(env, since);
-  const allowed = allowedChats(env);
-  for (const chat of await allChats(env)) {
-    if (!chat.digest || !allowed.has(chat.chatId)) continue;
-    const text = digestText(chat, rows);
-    if (text) await sendText(env, chat.chatId, text);
-  }
-}
 
 export default {
   // Telegram sends every message and button press here (webhook).
@@ -32,9 +16,9 @@ export default {
     return new Response('Esports results bot is running.');
   },
 
-  // Cloudflare runs this on the schedule in wrangler.toml: alerts every minute, the recap once a day.
+  // Cloudflare runs this every minute (wrangler.toml): new results first, then any recaps that are due.
   async scheduled(event, env, ctx) {
-    const job = event.cron === DIGEST_CRON ? sendDigests(env) : checkAlerts(env);
+    const job = checkAlerts(env).then(() => sendDueRecaps(env));
     ctx.waitUntil(job.catch((err) => console.log(`scheduled job failed: ${err.stack}`)));
   },
 };

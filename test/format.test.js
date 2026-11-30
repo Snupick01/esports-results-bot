@@ -35,8 +35,16 @@ describe('formatting', () => {
       '📅 <b>Tue 1 Dec</b>',
       '<code>10:00</code>  Alpha Esports  <i>vs</i>  Beta &lt;Gaming&gt;',
       '',
-      '<i>Source: PandaScore</i>',
+      '<i>Times in CET · Source: PandaScore</i>',
     ].join('\n'));
+  });
+
+  it("shows times in the chat's own time zone", () => {
+    const next = { ...match(1), status: 'not_started', end_at: null, begin_at: '2026-12-01T18:00:00Z' };
+    expect(listText('cs2', [next], 'upcoming', 'America/New_York')).toContain('<code>13:00</code>');
+    expect(listText('cs2', [next], 'upcoming', 'America/New_York')).toContain('<i>Times in EST · Source: PandaScore</i>');
+    expect(listText('cs2', [next], 'upcoming', 'Asia/Tokyo')).toContain('📅 <b>Wed 2 Dec</b>\n<code>03:00</code>');
+    expect(alertText('cs2', match(1), 'Europe/London')).toContain('🕒 Mon 30 Nov · 19:40 GMT');
   });
 
   it('puts BO next to each match when a group mixes formats', () => {
@@ -53,7 +61,7 @@ describe('formatting', () => {
       '',
       '<b>Sample League Winter 2026</b>',
       '<i>Playoffs · BO3 · S-tier</i>',
-      '🕒 Mon 30 Nov · 20:40',
+      '🕒 Mon 30 Nov · 20:40 CET',
       '',
       '<i>Source: PandaScore</i>',
     ].join('\n'));

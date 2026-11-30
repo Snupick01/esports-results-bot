@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { checkAlerts, digestText, gamesForThisRun, MAX_GAMES_PER_RUN, newTopTierResults } from '../src/alerts.js';
+import { checkAlerts, digestText, gamesForThisRun, MAX_GAMES_PER_RUN, newTopTierResults, sendDueRecaps } from '../src/alerts.js';
 import { ensureChat, resultsSince, saveChat } from '../src/db.js';
-import { sendDigests } from '../src/index.js';
 import { fakeD1 } from './fake-d1.js';
 import { match, NOW } from './fixtures.js';
 
@@ -66,21 +65,28 @@ describe('alerts', () => {
 });
 
 describe('daily recap', () => {
-  it("lists yesterday's results per game for each chat's choices", async () => {
+  it("is sent once, after 09:00 in each chat's own time zone", async () => {
     const { env, telegram } = setup({ csgo: [match(10), match(11, { tier: 'a' })] });
-    await ensureChat(env, 111);
+    const prague = await ensureChat(env, 111);                    // Europe/Prague by default
+    const ny = await ensureChat(env, 222);
+    await saveChat(env, { ...ny, tz: 'America/New_York' });
     await checkAlerts(env, NOW);
     telegram.length = 0;
 
-    await sendDigests(env, new Date(NOW.getTime() + 12 * 3600 * 1000));
-    expect(telegram).toHaveLength(1);
+    const nineInPrague = new Date('2026-12-01T08:05:00Z');        // 09:05 Prague, 03:05 New York
+    expect(await sendDueRecaps(env, nineInPrague)).toBe(1);
+    expect(telegram.map((t) => t.body.chat_id)).toEqual([111]);
     const text = telegram[0].body.text;
     expect(text).toContain("YESTERDAY'S TOP-TIER RESULTS");
     expect(text).toContain('🎮 <b>CS2</b>');
     expect(text).toContain('🏆 <b>Sample League Winter 2026</b>');
     expect(text.match(/<code>2 : 1<\/code>/g)).toHaveLength(1);   // the A-tier match is left out by default
+    expect(text).toContain('Times in CET');
+
+    expect(await sendDueRecaps(env, new Date('2026-12-01T08:30:00Z'))).toBe(0);   // not twice the same day
+    expect(prague.tz).toBe('Europe/Prague');
 
     const rows = await resultsSince(env, '2026-11-29T00:00:00Z');
-    expect(digestText({ games: ['lol'], includeA: false }, rows)).toBeNull();
+    expect(digestText({ games: ['lol'], includeA: false, tz: 'UTC' }, rows)).toBeNull();
   });
 });

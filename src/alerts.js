@@ -1,9 +1,10 @@
 import { allowedChats } from './access.js';
-import { allChats, claimResult } from './db.js';
-import { alertText, compactMatch, endedAt, escapeHtml, groupedMatches, linkButton, matchLine, SOURCE, tierOf, winnerLogo } from './format.js';
+import { allChats, claimResult, markRecapSent, resultsSince } from './db.js';
+import { alertText, compactMatch, endedAt, escapeHtml, footer, groupedMatches, linkButton, matchLine, tierOf, winnerLogo } from './format.js';
 import { GAMES } from './games.js';
 import { fetchMatches } from './pandascore.js';
-import { sendPhotoOrText } from './telegram.js';
+import { sendPhotoOrText, sendText } from './telegram.js';
+import { localNow } from './timezones.js';
 
 export const MAX_GAMES_PER_RUN = 11;          // 11 requests a minute = 660 an hour, under PandaScore's free 1,000
 export const LOOKBACK_MS = 3 * 60 * 60 * 1000; // results that ended in the last 3 hours
@@ -49,7 +50,7 @@ export async function checkAlerts(env, now = new Date()) {
       if (!(await claimResult(env, m.id, game, tier, matchLine(m), endedAt(m).toISOString(), JSON.stringify(compactMatch(m))))) continue;
       for (const chat of chats) {
         if (!chat.games.includes(game) || !wantsTier(chat, tier)) continue;
-        await sendPhotoOrText(env, chat.chatId, winnerLogo(m), alertText(game, m), linkButton(game));
+        await sendPhotoOrText(env, chat.chatId, winnerLogo(m), alertText(game, m, chat.tz), linkButton(game));
         sent += 1;
       }
     }
@@ -57,7 +58,7 @@ export async function checkAlerts(env, now = new Date()) {
   return { checked: games.length, sent };
 }
 
-export function digestText(chat, rows) {
+export function digestText(chat, rows, now = new Date()) {
   const mine = rows.filter((r) => chat.games.includes(r.game) && wantsTier(chat, r.tier));
   if (!mine.length) return null;
   const parts = ['☀️ <b>YESTERDAY\'S TOP-TIER RESULTS</b>'];
@@ -66,9 +67,34 @@ export function digestText(chat, rows) {
     if (!rowsForGame.length) continue;
     const matches = rowsForGame.filter((r) => r.data).map((r) => JSON.parse(r.data));
     const older = rowsForGame.filter((r) => !r.data).map((r) => r.line);   // saved before match details were kept
-    const body = [matches.length ? groupedMatches(matches, 'past') : '', ...older].filter(Boolean).join('\n');
+    const body = [matches.length ? groupedMatches(matches, 'past', chat.tz) : '', ...older].filter(Boolean).join('\n');
     parts.push(`━━━━━━━━━━━━━━\n🎮 <b>${escapeHtml(GAMES[game].name.toUpperCase())}</b>\n\n${body}`);
   }
-  parts.push(SOURCE);
+  parts.push(footer(chat.tz, now));
   return parts.join('\n\n');
+}
+
+export const RECAP_HOUR = 9;   // the recap goes out between 09:00 and 11:59 in each chat's own time zone
+
+// Called every minute: send the daily recap to each chat once, after 09:00 local time.
+export async function sendDueRecaps(env, now = new Date()) {
+  if (!env.TELEGRAM_BOT_TOKEN) return 0;
+  const allowed = allowedChats(env);
+  const due = (await allChats(env)).filter((chat) => {
+    if (!chat.digest || !allowed.has(chat.chatId)) return false;
+    const local = localNow(chat.tz, now);
+    return local.hour >= RECAP_HOUR && local.hour < RECAP_HOUR + 3 && chat.lastRecap !== local.date;
+  });
+  if (!due.length) return 0;
+  const rows = await resultsSince(env, new Date(now.getTime() - 24 * 60 * 60 * 1000).toISOString());
+  let sent = 0;
+  for (const chat of due) {
+    await markRecapSent(env, chat.chatId, localNow(chat.tz, now).date);
+    const text = digestText(chat, rows, now);
+    if (text) {
+      await sendText(env, chat.chatId, text);
+      sent += 1;
+    }
+  }
+  return sent;
 }

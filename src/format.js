@@ -1,6 +1,5 @@
 import { GAMES } from './games.js';
-
-const TZ = 'Europe/Prague';
+import { DEFAULT_TZ, zoneLabel } from './timezones.js';
 export const SOURCE = '<i>Source: PandaScore</i>';
 
 export const escapeHtml = (s) =>
@@ -13,13 +12,13 @@ export function endedAt(match) {
   return v ? new Date(v) : null;
 }
 
-function timeParts(value) {
+function timeParts(value, tz) {
   return Object.fromEntries(new Intl.DateTimeFormat('en-GB', {
-    timeZone: TZ, weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false,
+    timeZone: tz, weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false,
   }).formatToParts(new Date(value)).map((p) => [p.type, p.value]));
 }
-export const dayLabel = (value) => (value ? (({ weekday, day, month }) => `${weekday} ${day} ${month}`)(timeParts(value)) : 'Date TBD');
-export const clock = (value) => (value ? (({ hour, minute }) => `${hour}:${minute}`)(timeParts(value)) : 'TBD');
+export const dayLabel = (value, tz = DEFAULT_TZ) => (value ? (({ weekday, day, month }) => `${weekday} ${day} ${month}`)(timeParts(value, tz)) : 'Date TBD');
+export const clock = (value, tz = DEFAULT_TZ) => (value ? (({ hour, minute }) => `${hour}:${minute}`)(timeParts(value, tz)) : 'TBD');
 
 function teams(match) {
   const list = (match?.opponents || []).map((o) => o?.opponent || {});
@@ -63,7 +62,7 @@ export function matchLine(match) {
   <code>07:00</code>  Team Liquid  vs  MIBR
   <code>09:30</code>  FlyQuest  vs  Elevate
 */
-export function groupedMatches(matches, kind) {
+export function groupedMatches(matches, kind, tz = DEFAULT_TZ) {
   const groups = new Map();
   for (const m of matches) {
     const key = `${eventTitle(m)}|${m?.tournament?.name || ''}|${tierOf(m)}`;
@@ -79,22 +78,24 @@ export function groupedMatches(matches, kind) {
     let day = null;
     for (const m of list) {
       const when = kind === 'past' ? (m.end_at || m.begin_at) : (m.begin_at || m.scheduled_at);
-      if (dayLabel(when) !== day) {
-        day = dayLabel(when);
+      if (dayLabel(when, tz) !== day) {
+        day = dayLabel(when, tz);
         lines.push('', `📅 <b>${day}</b>`);
       }
       const bo = !sameBo && m.number_of_games ? `  <i>BO${m.number_of_games}</i>` : '';
-      lines.push(kind === 'past' ? `${matchLine(m)}${bo}` : `<code>${clock(when)}</code>  ${matchLine(m)}${bo}`);
+      lines.push(kind === 'past' ? `${matchLine(m)}${bo}` : `<code>${clock(when, tz)}</code>  ${matchLine(m)}${bo}`);
     }
     sections.push(lines.join('\n'));
   }
   return sections.join('\n\n');
 }
 
-export function listText(gameKey, matches, kind) {
+export const footer = (tz, date = new Date()) => `<i>Times in ${escapeHtml(zoneLabel(tz, date))} · Source: PandaScore</i>`;
+
+export function listText(gameKey, matches, kind, tz = DEFAULT_TZ, now = new Date()) {
   const title = `🎮 <b>${escapeHtml(GAMES[gameKey].name.toUpperCase())} — ${kind === 'past' ? 'RESULTS' : 'UPCOMING'}</b>`;
   if (!matches.length) return `${title}\n\nNo top-tier ${kind === 'past' ? 'results' : 'matches'} right now.\n\n${SOURCE}`;
-  return [title, groupedMatches(matches, kind), SOURCE].join('\n\n');
+  return [title, groupedMatches(matches, kind, tz), footer(tz, now)].join('\n\n');
 }
 
 /*
@@ -106,7 +107,7 @@ export function listText(gameKey, matches, kind) {
   <i>Stage 2 · BO3 · S-tier</i>
   🕒 Mon 30 Nov · 14:40
 */
-export function alertText(gameKey, match) {
+export function alertText(gameKey, match, tz = DEFAULT_TZ) {
   const when = match.end_at || match.begin_at;
   return [
     `🏁 <b>${escapeHtml(GAMES[gameKey].name.toUpperCase())} · MATCH FINISHED</b>`,
@@ -115,7 +116,7 @@ export function alertText(gameKey, match) {
     '',
     `<b>${escapeHtml(eventTitle(match))}</b>`,
     stageLine(match) ? `<i>${escapeHtml(stageLine(match))}</i>` : null,
-    `🕒 ${when ? `${dayLabel(when)} · ${clock(when)}` : 'time TBD'}`,
+    `🕒 ${when ? `${dayLabel(when, tz)} · ${clock(when, tz)} ${escapeHtml(zoneLabel(tz, new Date(when)))}` : 'time TBD'}`,
     '',
     SOURCE,
   ].filter((l) => l !== null).join('\n');

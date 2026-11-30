@@ -1,10 +1,13 @@
 import { DEFAULT_GAMES, GAMES } from './games.js';
+import { DEFAULT_TZ } from './timezones.js';
 
 const toChat = (row) => row && {
   chatId: row.chat_id,
   games: row.games.split(',').filter((g) => g in GAMES),
   includeA: row.include_a === 1,
   digest: row.digest === 1,
+  tz: row.tz || DEFAULT_TZ,
+  lastRecap: row.last_recap || null,
 };
 
 export async function getChat(env, chatId) {
@@ -18,8 +21,12 @@ export async function ensureChat(env, chatId) {
 }
 
 export async function saveChat(env, chat) {
-  await env.DB.prepare('UPDATE chats SET games = ?, include_a = ?, digest = ? WHERE chat_id = ?')
-    .bind(chat.games.join(','), chat.includeA ? 1 : 0, chat.digest ? 1 : 0, chat.chatId).run();
+  await env.DB.prepare('UPDATE chats SET games = ?, include_a = ?, digest = ?, tz = ? WHERE chat_id = ?')
+    .bind(chat.games.join(','), chat.includeA ? 1 : 0, chat.digest ? 1 : 0, chat.tz || DEFAULT_TZ, chat.chatId).run();
+}
+
+export async function markRecapSent(env, chatId, localDate) {
+  await env.DB.prepare('UPDATE chats SET last_recap = ? WHERE chat_id = ?').bind(localDate, chatId).run();
 }
 
 export async function allChats(env) {

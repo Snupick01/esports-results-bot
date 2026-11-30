@@ -3,7 +3,7 @@ main = "src/index.js"
 compatibility_date = "2026-11-01"
 
 [triggers]
-crons = ["* * * * *", "0 8 * * *"]   # alerts every minute; daily recap at 08:00 UTC (09:00 Prague in winter)
+crons = ["* * * * *"]   # every minute: new results, then daily recaps that are due (09:00 in each chat's time zone)
 
 [[d1_databases]]
 binding = "DB"

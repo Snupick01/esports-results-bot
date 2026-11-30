@@ -20,7 +20,8 @@ Source: PandaScore                         [ HLTV results ]
 - **Alerts:** every minute it checks the games you follow and sends one message per finished top-tier match, with the winner's logo and a link (HLTV for CS2, Liquipedia for Dota 2, LoL and Valorant).
 - **Your choice of games:** `/games` opens buttons to switch each game on or off, to include A-tier events as well as S-tier, and to turn the daily recap on or off.
 - **On demand:** `/results cs2`, `/upcoming lol`, or the shortcuts `/cs2` `/dota2` `/lol` `/valorant`.
-- **Daily recap:** at 09:00 (Prague, winter time) a summary of yesterday's top-tier results for your games.
+- **Your time zone:** `/timezone` (or the button in `/games`) shows every time in your zone, e.g. CET, BST or EST. Telegram doesn't tell bots a user's time zone, so you pick it once; the default is Prague (CET).
+- **Daily recap:** at 09:00 in your time zone, a summary of yesterday's top-tier results for your games.
 
 Games: CS2, Dota 2, League of Legends, Valorant, Overwatch 2, Rainbow Six Siege, Rocket League, Call of Duty, PUBG, EA Sports FC, StarCraft II, Mobile Legends, LoL: Wild Rift, Honor of Kings.
 
@@ -32,7 +33,7 @@ Games: CS2, Dota 2, League of Legends, Valorant, Overwatch 2, Rainbow Six Siege,
 Telegram ── command / button ──▶ Cloudflare Worker (/telegram webhook) ──▶ PandaScore API
                                         │
 Cloudflare cron (every minute) ─────────┤──▶ new top-tier results? ──▶ Telegram message + logo
-Cloudflare cron (daily) ────────────────┘──▶ yesterday's results from the database ──▶ recap
+                                        └──▶ 09:00 in a chat's time zone? ──▶ yesterday's results ──▶ recap
                                         │
                                  D1 database (SQLite): chats + their settings, announced results
 ```

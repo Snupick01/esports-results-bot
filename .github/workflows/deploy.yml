@@ -86,6 +86,7 @@ jobs:
             {command:"games", description:"Choose games, A-tier and the daily recap"},
             {command:"results", description:"Latest top-tier results"},
             {command:"upcoming", description:"Next top-tier matches"},
+            {command:"timezone", description:"Show times in your time zone"},
             {command:"cs2", description:"CS2 results"},
             {command:"dota2", description:"Dota 2 results"},
             {command:"lol", description:"League of Legends results"},

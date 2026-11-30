@@ -45,6 +45,24 @@ describe('commands', () => {
     expect(telegram.at(-1).method).toBe('editMessageReplyMarkup');
   });
 
+  it('the time zone can be picked with buttons or typed', async () => {
+    const { env, telegram } = setup();
+    await handleUpdate(env, msg(111, '/start'));
+    const press = (data) => handleUpdate(env, { callback_query: { id: 'q', data, message: { message_id: 5, chat: { id: 111 } } } });
+    await press('z');
+    expect(telegram.at(-1).body.reply_markup.inline_keyboard[0][0]).toEqual({ text: 'UTC', callback_data: 'z:UTC' });
+    await press('z:America/New_York');
+    expect((await getChat(env, 111)).tz).toBe('America/New_York');
+    expect(telegram.at(-1).body.reply_markup.inline_keyboard.at(-1)[0].text).toBe('🕒 Time zone: New York (EST)');
+
+    await handleUpdate(env, msg(111, '/timezone Asia/Tokyo'));
+    expect((await getChat(env, 111)).tz).toBe('Asia/Tokyo');
+    expect(telegram.at(-1).body.text).toContain('Asia/Tokyo');
+    await handleUpdate(env, msg(111, '/timezone Mars/Olympus'));
+    expect((await getChat(env, 111)).tz).toBe('Asia/Tokyo');
+    expect(telegram.at(-1).body.text).toContain('I don\'t know the time zone');
+  });
+
   it('/results cs2 shows only top-tier matches', async () => {
     const { env, telegram } = setup({ csgo: [match(1), match(2, { tier: 'c' })] });
     await handleUpdate(env, msg(111, '/results cs'));
@@ -72,9 +90,10 @@ describe('commands', () => {
   });
 
   it('the settings keyboard has every game plus the two switches', () => {
-    const rows = settingsKeyboard({ games: ['cs2'], includeA: false, digest: true }).inline_keyboard;
-    expect(rows.at(-2)[0].text).toBe('A-tier events: off');
-    expect(rows.at(-1)[0].text).toBe('Daily recap: on');
+    const rows = settingsKeyboard({ games: ['cs2'], includeA: false, digest: true, tz: 'Europe/Prague' }).inline_keyboard;
+    expect(rows.at(-3)[0].text).toBe('A-tier events: off');
+    expect(rows.at(-2)[0].text).toBe('Daily recap (09:00): on');
+    expect(rows.at(-1)[0].text).toBe('🕒 Time zone: Prague · Berlin · Paris (CET)');
     expect(rows.flat().filter((b) => b.callback_data.startsWith('g:'))).toHaveLength(14);
   });
 });
