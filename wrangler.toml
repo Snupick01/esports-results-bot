@@ -1,0 +1,15 @@
+name = "esports-results-bot"
+main = "src/index.js"
+compatibility_date = "2026-11-01"
+
+[triggers]
+crons = ["* * * * *", "0 8 * * *"]   # alerts every minute; daily recap at 08:00 UTC (09:00 Prague in winter)
+
+[[d1_databases]]
+binding = "DB"
+database_name = "esports_bot"
+database_id = "set-by-the-deploy-workflow"   # scripts/ensure-d1.mjs fills this in on GitHub Actions
+migrations_dir = "migrations"
+
+[observability]
+enabled = true
