@@ -28,10 +28,10 @@ export async function allChats(env) {
 }
 
 // Record a result once. Returns true only the first time, so a match is never announced twice.
-export async function claimResult(env, matchId, game, tier, line, endedAtIso) {
+export async function claimResult(env, matchId, game, tier, line, endedAtIso, data = null) {
   const res = await env.DB.prepare(
-    'INSERT INTO results (match_id, game, tier, line, ended_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT(match_id) DO NOTHING',
-  ).bind(matchId, game, tier, line, endedAtIso).run();
+    'INSERT INTO results (match_id, game, tier, line, ended_at, data) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(match_id) DO NOTHING',
+  ).bind(matchId, game, tier, line, endedAtIso, data).run();
   return res.meta.changes === 1;
 }
 

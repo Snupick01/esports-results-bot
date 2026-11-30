@@ -1,6 +1,6 @@
 import { allowedChats } from './access.js';
 import { allChats, claimResult } from './db.js';
-import { alertText, endedAt, escapeHtml, linkButton, resultBlock, SOURCE, tierOf, winnerLogo } from './format.js';
+import { alertText, compactMatch, endedAt, escapeHtml, groupedMatches, linkButton, matchLine, SOURCE, tierOf, winnerLogo } from './format.js';
 import { GAMES } from './games.js';
 import { fetchMatches } from './pandascore.js';
 import { sendPhotoOrText } from './telegram.js';
@@ -46,7 +46,7 @@ export async function checkAlerts(env, now = new Date()) {
     }
     for (const m of newTopTierResults(matches, now)) {
       const tier = tierOf(m);
-      if (!(await claimResult(env, m.id, game, tier, resultBlock(m), endedAt(m).toISOString()))) continue;
+      if (!(await claimResult(env, m.id, game, tier, matchLine(m), endedAt(m).toISOString(), JSON.stringify(compactMatch(m))))) continue;
       for (const chat of chats) {
         if (!chat.games.includes(game) || !wantsTier(chat, tier)) continue;
         await sendPhotoOrText(env, chat.chatId, winnerLogo(m), alertText(game, m), linkButton(game));
@@ -62,8 +62,12 @@ export function digestText(chat, rows) {
   if (!mine.length) return null;
   const parts = ['☀️ <b>YESTERDAY\'S TOP-TIER RESULTS</b>'];
   for (const game of chat.games) {
-    const blocks = mine.filter((r) => r.game === game).map((r) => r.line);
-    if (blocks.length) parts.push(`━━━━━━━━━━━━━━\n🎮 <b>${escapeHtml(GAMES[game].name.toUpperCase())}</b>`, ...blocks);
+    const rowsForGame = mine.filter((r) => r.game === game);
+    if (!rowsForGame.length) continue;
+    const matches = rowsForGame.filter((r) => r.data).map((r) => JSON.parse(r.data));
+    const older = rowsForGame.filter((r) => !r.data).map((r) => r.line);   // saved before match details were kept
+    const body = [matches.length ? groupedMatches(matches, 'past') : '', ...older].filter(Boolean).join('\n');
+    parts.push(`━━━━━━━━━━━━━━\n🎮 <b>${escapeHtml(GAMES[game].name.toUpperCase())}</b>\n\n${body}`);
   }
   parts.push(SOURCE);
   return parts.join('\n\n');

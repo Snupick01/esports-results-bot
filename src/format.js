@@ -13,14 +13,13 @@ export function endedAt(match) {
   return v ? new Date(v) : null;
 }
 
-// "Sat 28 Nov · 18:40" in Prague time
-export function localTime(value) {
-  if (!value) return 'time TBD';
-  const parts = Object.fromEntries(new Intl.DateTimeFormat('en-GB', {
+function timeParts(value) {
+  return Object.fromEntries(new Intl.DateTimeFormat('en-GB', {
     timeZone: TZ, weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false,
   }).formatToParts(new Date(value)).map((p) => [p.type, p.value]));
-  return `${parts.weekday} ${parts.day} ${parts.month} · ${parts.hour}:${parts.minute}`;
 }
+export const dayLabel = (value) => (value ? (({ weekday, day, month }) => `${weekday} ${day} ${month}`)(timeParts(value)) : 'Date TBD');
+export const clock = (value) => (value ? (({ hour, minute }) => `${hour}:${minute}`)(timeParts(value)) : 'TBD');
 
 function teams(match) {
   const list = (match?.opponents || []).map((o) => o?.opponent || {});
@@ -28,65 +27,110 @@ function teams(match) {
   return list.slice(0, 2);
 }
 
-const teamName = (t) => escapeHtml(t.acronym || t.name || 'TBD');
+// Full team names read better than tags (e.g. "Team Liquid" instead of "TL").
+const teamName = (t) => escapeHtml(t.name || t.acronym || 'TBD');
 
-export function eventName(match) {
-  return [match?.league?.name, match?.serie?.full_name, match?.tournament?.name].filter(Boolean).join(' · ');
+// "PGL Major Singapore 2026" (league + season) and "Stage 2 · BO3 · S-tier" (stage details)
+export const eventTitle = (m) => [m?.league?.name, m?.serie?.full_name].filter(Boolean).join(' ') || 'Other events';
+function stageLine(m, withBo = true) {
+  const tier = tierOf(m);
+  return [m?.tournament?.name, withBo && m?.number_of_games ? `BO${m.number_of_games}` : '',
+    tier === 's' ? 'S-tier' : tier === 'a' ? 'A-tier' : ''].filter(Boolean).join(' · ');
 }
 
-function detailLines(match, when) {
-  const tier = tierOf(match);
-  const badge = tier === 's' ? 'S-tier' : tier === 'a' ? 'A-tier' : '';
-  const event = [eventName(match), badge].filter(Boolean).join(' · ');
-  const bo = match?.number_of_games ? `BO${match.number_of_games}` : '';
-  return [
-    event ? `<i>${escapeHtml(event)}</i>` : null,
-    `${when} ${escapeHtml([localTime(match?.end_at || match?.begin_at || match?.scheduled_at), bo].filter(Boolean).join(' · '))}`,
-  ].filter(Boolean);
+// The core line of a match: "<b>Natus Vincere</b>  <code>2 : 1</code>  Ninjas in Pyjamas" (winner first)
+export function matchLine(match) {
+  const [a, b] = teams(match);
+  if (match?.status !== 'finished') return `${teamName(a)}  <i>vs</i>  ${teamName(b)}`;
+  if (match.forfeit) {
+    const [w, l] = match.winner_id === b.id ? [b, a] : [a, b];
+    return `<b>${teamName(w)}</b>  <i>win by forfeit vs</i>  ${teamName(l)}`;
+  }
+  const score = Object.fromEntries((match.results || []).map((r) => [r.team_id, r.score]));
+  const [sa, sb] = [score[a.id] ?? '-', score[b.id] ?? '-'];
+  if (match.draw) return `<b>${teamName(a)}</b>  <code>${sa} : ${sb}</code>  <b>${teamName(b)}</b>`;
+  if (match.winner_id != null && match.winner_id === b.id) return `<b>${teamName(b)}</b>  <code>${sb} : ${sa}</code>  ${teamName(a)}`;
+  return `<b>${teamName(a)}</b>  <code>${sa} : ${sb}</code>  ${teamName(b)}`;
 }
 
 /*
-  One block per match, e.g.
+  A list grouped by event, then by day:
 
-  🏆 <b>NAVI</b>   <code>2 : 1</code>   FaZe
-  <i>IEM Katowice · Playoffs · S-tier</i>
-  🕒 Sat 28 Nov · 20:40 · BO3
+  🏆 <b>PGL Major Singapore 2026</b>
+  <i>Stage 2 · BO3 · S-tier</i>
+
+  📅 <b>Mon 30 Nov</b>
+  <code>07:00</code>  Team Liquid  vs  MIBR
+  <code>09:30</code>  FlyQuest  vs  Elevate
 */
-export function resultBlock(match) {
-  const [a, b] = teams(match);
-
-  if (match?.status !== 'finished') {
-    const upcoming = { ...match, end_at: null };
-    return [`⚔️ <b>${teamName(a)}</b>  vs  <b>${teamName(b)}</b>`, ...detailLines(upcoming, '🗓')].join('\n');
+export function groupedMatches(matches, kind) {
+  const groups = new Map();
+  for (const m of matches) {
+    const key = `${eventTitle(m)}|${m?.tournament?.name || ''}|${tierOf(m)}`;
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(m);
   }
-  if (match.forfeit) {
-    const winner = match.winner_id === b.id ? b : a;
-    const loser = winner === a ? b : a;
-    return [`⚠️ <b>${teamName(winner)}</b> advance — ${teamName(loser)} forfeited`, ...detailLines(match, '🕒')].join('\n');
+  const sections = [];
+  for (const list of groups.values()) {
+    const sameBo = new Set(list.map((m) => m.number_of_games)).size === 1;
+    const lines = [`🏆 <b>${escapeHtml(eventTitle(list[0]))}</b>`];
+    const stage = stageLine(list[0], sameBo);
+    if (stage) lines.push(`<i>${escapeHtml(stage)}</i>`);
+    let day = null;
+    for (const m of list) {
+      const when = kind === 'past' ? (m.end_at || m.begin_at) : (m.begin_at || m.scheduled_at);
+      if (dayLabel(when) !== day) {
+        day = dayLabel(when);
+        lines.push('', `📅 <b>${day}</b>`);
+      }
+      const bo = !sameBo && m.number_of_games ? `  <i>BO${m.number_of_games}</i>` : '';
+      lines.push(kind === 'past' ? `${matchLine(m)}${bo}` : `<code>${clock(when)}</code>  ${matchLine(m)}${bo}`);
+    }
+    sections.push(lines.join('\n'));
   }
-
-  const score = Object.fromEntries((match.results || []).map((r) => [r.team_id, r.score]));
-  const sa = score[a.id] ?? '-';
-  const sb = score[b.id] ?? '-';
-  let head;
-  if (match.draw) {
-    head = `🤝 <b>${teamName(a)}</b>   <code>${sa} : ${sb}</code>   <b>${teamName(b)}</b>`;
-  } else if (match.winner_id != null && match.winner_id === b.id) {
-    head = `🏆 <b>${teamName(b)}</b>   <code>${sb} : ${sa}</code>   ${teamName(a)}`;   // winner first
-  } else {
-    head = `🏆 <b>${teamName(a)}</b>   <code>${sa} : ${sb}</code>   ${teamName(b)}`;
-  }
-  return [head, ...detailLines(match, '🕒')].join('\n');
-}
-
-export function alertText(gameKey, match) {
-  return [`🏁 <b>${escapeHtml(GAMES[gameKey].name.toUpperCase())} · MATCH FINISHED</b>`, '', resultBlock(match), '', SOURCE].join('\n');
+  return sections.join('\n\n');
 }
 
 export function listText(gameKey, matches, kind) {
-  const title = `🎮 <b>${escapeHtml(GAMES[gameKey].name.toUpperCase())}</b>\n<i>${kind === 'past' ? 'Latest top-tier results' : 'Next top-tier matches'}</i>`;
-  if (!matches.length) return `${title}\n\nNothing found right now.\n\n${SOURCE}`;
-  return [title, ...matches.map(resultBlock), SOURCE].join('\n\n');
+  const title = `🎮 <b>${escapeHtml(GAMES[gameKey].name.toUpperCase())} — ${kind === 'past' ? 'RESULTS' : 'UPCOMING'}</b>`;
+  if (!matches.length) return `${title}\n\nNo top-tier ${kind === 'past' ? 'results' : 'matches'} right now.\n\n${SOURCE}`;
+  return [title, groupedMatches(matches, kind), SOURCE].join('\n\n');
+}
+
+/*
+  🏁 <b>CS2 · MATCH FINISHED</b>
+
+  🏆 <b>Natus Vincere</b>  <code>2 : 1</code>  Ninjas in Pyjamas
+
+  <b>PGL Major Singapore 2026</b>
+  <i>Stage 2 · BO3 · S-tier</i>
+  🕒 Mon 30 Nov · 14:40
+*/
+export function alertText(gameKey, match) {
+  const when = match.end_at || match.begin_at;
+  return [
+    `🏁 <b>${escapeHtml(GAMES[gameKey].name.toUpperCase())} · MATCH FINISHED</b>`,
+    '',
+    `🏆 ${matchLine(match)}`,
+    '',
+    `<b>${escapeHtml(eventTitle(match))}</b>`,
+    stageLine(match) ? `<i>${escapeHtml(stageLine(match))}</i>` : null,
+    `🕒 ${when ? `${dayLabel(when)} · ${clock(when)}` : 'time TBD'}`,
+    '',
+    SOURCE,
+  ].filter((l) => l !== null).join('\n');
+}
+
+// Only what the recap needs, so the database stays small.
+export function compactMatch(m) {
+  return {
+    id: m.id, status: m.status, forfeit: !!m.forfeit, draw: !!m.draw, winner_id: m.winner_id ?? null,
+    number_of_games: m.number_of_games ?? null, begin_at: m.begin_at ?? null, end_at: m.end_at ?? null,
+    opponents: teams(m).map((t) => ({ opponent: { id: t.id ?? null, name: t.name ?? null, acronym: t.acronym ?? null } })),
+    results: (m.results || []).map((r) => ({ team_id: r.team_id, score: r.score })),
+    league: { name: m.league?.name ?? null }, serie: { full_name: m.serie?.full_name ?? null },
+    tournament: { name: m.tournament?.name ?? null, tier: m.tournament?.tier ?? null },
+  };
 }
 
 export function winnerLogo(match) {

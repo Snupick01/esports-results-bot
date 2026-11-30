@@ -49,12 +49,12 @@ describe('commands', () => {
     const { env, telegram } = setup({ csgo: [match(1), match(2, { tier: 'c' })] });
     await handleUpdate(env, msg(111, '/results cs'));
     const text = telegram.at(-1).body.text;
-    expect(text).toContain('🎮 <b>CS2</b>\n<i>Latest top-tier results</i>');
+    expect(text).toContain('🎮 <b>CS2 — RESULTS</b>');
     const asked = new URL(String(fetch.mock.calls[0][0]));
     expect(asked.pathname).toBe('/csgo/matches/past');
     expect(asked.searchParams.get('sort')).toBe('-end_at');
     expect(asked.searchParams.get('filter[status]')).toBe('finished');
-    expect(text.match(/🏆/g)).toHaveLength(1);
+    expect(text.match(/<code>2 : 1<\/code>/g)).toHaveLength(1);
   });
 
   it('strangers get the private-bot reply and no data', async () => {

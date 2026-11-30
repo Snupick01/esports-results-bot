@@ -5,9 +5,11 @@ A personal Telegram bot that tells you **the moment a top-tier esports match fin
 ```
 🏁 CS2 · MATCH FINISHED
 
-🏆 ALP   2 : 1   Beta Gaming
-Sample League · Winter 2026 · Playoffs · S-tier
-🕒 Mon 30 Nov · 20:40 · BO3
+🏆 Alpha Esports   2 : 1   Beta Gaming
+
+Sample League Winter 2026
+Playoffs · BO3 · S-tier
+🕒 Mon 30 Nov · 20:40
 
 Source: PandaScore                         [ HLTV results ]
 ```

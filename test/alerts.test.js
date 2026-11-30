@@ -77,7 +77,8 @@ describe('daily recap', () => {
     const text = telegram[0].body.text;
     expect(text).toContain("YESTERDAY'S TOP-TIER RESULTS");
     expect(text).toContain('🎮 <b>CS2</b>');
-    expect(text.match(/🏆/g)).toHaveLength(1);              // the A-tier match is left out by default
+    expect(text).toContain('🏆 <b>Sample League Winter 2026</b>');
+    expect(text.match(/<code>2 : 1<\/code>/g)).toHaveLength(1);   // the A-tier match is left out by default
 
     const rows = await resultsSince(env, '2026-11-29T00:00:00Z');
     expect(digestText({ games: ['lol'], includeA: false }, rows)).toBeNull();

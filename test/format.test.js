@@ -1,33 +1,63 @@
 import { describe, expect, it } from 'vitest';
-import { alertText, listText, resultBlock, winnerLogo, linkButton } from '../src/format.js';
+import { alertText, listText, matchLine, winnerLogo, linkButton } from '../src/format.js';
 import { findGame } from '../src/games.js';
 import { match } from './fixtures.js';
 
 describe('formatting', () => {
-  it('puts the winner first in bold with the score in monospace, and escapes HTML', () => {
-    const lines = resultBlock(match(1)).split('\n');
-    expect(lines[0]).toBe('🏆 <b>ALP</b>   <code>2 : 1</code>   Beta &lt;Gaming&gt;');
-    expect(lines[1]).toBe('<i>Sample League · Winter 2026 · Playoffs · S-tier</i>');
-    expect(lines[2]).toBe('🕒 Mon 30 Nov · 20:40 · BO3');
-    const away = resultBlock({ ...match(1), winner_id: 2, results: [{ team_id: 1, score: 0 }, { team_id: 2, score: 2 }] });
-    expect(away.split('\n')[0]).toBe('🏆 <b>Beta &lt;Gaming&gt;</b>   <code>2 : 0</code>   ALP');
+  it('writes the winner first in bold, full team names, score in monospace, and escapes HTML', () => {
+    expect(matchLine(match(1))).toBe('<b>Alpha Esports</b>  <code>2 : 1</code>  Beta &lt;Gaming&gt;');
+    const away = { ...match(1), winner_id: 2, results: [{ team_id: 1, score: 0 }, { team_id: 2, score: 2 }] };
+    expect(matchLine(away)).toBe('<b>Beta &lt;Gaming&gt;</b>  <code>2 : 0</code>  Alpha Esports');
+    expect(matchLine({ ...match(1), forfeit: true })).toBe('<b>Alpha Esports</b>  <i>win by forfeit vs</i>  Beta &lt;Gaming&gt;');
+    expect(matchLine({ ...match(1), status: 'not_started' })).toBe('Alpha Esports  <i>vs</i>  Beta &lt;Gaming&gt;');
   });
 
-  it('shows forfeits and upcoming matches clearly', () => {
-    expect(resultBlock({ ...match(1), forfeit: true }).split('\n')[0]).toBe('⚠️ <b>ALP</b> advance — Beta &lt;Gaming&gt; forfeited');
-    const next = resultBlock({ ...match(1), status: 'not_started', end_at: null, begin_at: null, scheduled_at: '2026-12-01T12:30:00Z' });
-    expect(next.split('\n')[0]).toBe('⚔️ <b>ALP</b>  vs  <b>Beta &lt;Gaming&gt;</b>');
-    expect(next.split('\n')[2]).toBe('🗓 Tue 1 Dec · 13:30 · BO3');
+  it('groups a list by event, then by day, with times for upcoming matches', () => {
+    const at = (iso) => ({ ...match(1), status: 'not_started', end_at: null, begin_at: iso });
+    const other = { ...at('2026-12-01T09:00:00Z'), league: { name: 'Other Cup' }, serie: null, tournament: { name: 'Groups', tier: 's' } };
+    const text = listText('cs2', [at('2026-12-01T06:00:00Z'), at('2026-12-01T08:30:00Z'), at('2026-12-02T06:00:00Z'), other], 'upcoming');
+    expect(text).toBe([
+      '🎮 <b>CS2 — UPCOMING</b>',
+      '',
+      '🏆 <b>Sample League Winter 2026</b>',
+      '<i>Playoffs · BO3 · S-tier</i>',
+      '',
+      '📅 <b>Tue 1 Dec</b>',
+      '<code>07:00</code>  Alpha Esports  <i>vs</i>  Beta &lt;Gaming&gt;',
+      '<code>09:30</code>  Alpha Esports  <i>vs</i>  Beta &lt;Gaming&gt;',
+      '',
+      '📅 <b>Wed 2 Dec</b>',
+      '<code>07:00</code>  Alpha Esports  <i>vs</i>  Beta &lt;Gaming&gt;',
+      '',
+      '🏆 <b>Other Cup</b>',
+      '<i>Groups · BO3 · S-tier</i>',
+      '',
+      '📅 <b>Tue 1 Dec</b>',
+      '<code>10:00</code>  Alpha Esports  <i>vs</i>  Beta &lt;Gaming&gt;',
+      '',
+      '<i>Source: PandaScore</i>',
+    ].join('\n'));
   });
 
-  it('builds the alert and list messages with a header, spacing and attribution', () => {
-    const text = alertText('cs2', match(1));
-    expect(text.split('\n')[0]).toBe('🏁 <b>CS2 · MATCH FINISHED</b>');
-    expect(text.split('\n')[1]).toBe('');
-    expect(text.endsWith('<i>Source: PandaScore</i>')).toBe(true);
-    const list = listText('lol', [match(1), match(2)], 'past');
-    expect(list.split('\n\n')).toHaveLength(4);             // title, two match blocks, source
-    expect(listText('lol', [], 'upcoming')).toContain('Nothing found right now.');
+  it('puts BO next to each match when a group mixes formats', () => {
+    const text = listText('dota2', [match(1), { ...match(2), number_of_games: 5 }], 'past');
+    expect(text).toContain('<i>Playoffs · S-tier</i>');
+    expect(text).toContain('<code>2 : 1</code>  Beta &lt;Gaming&gt;  <i>BO5</i>');
+  });
+
+  it('builds the alert with a header, the result, then the event and time', () => {
+    expect(alertText('cs2', match(1))).toBe([
+      '🏁 <b>CS2 · MATCH FINISHED</b>',
+      '',
+      '🏆 <b>Alpha Esports</b>  <code>2 : 1</code>  Beta &lt;Gaming&gt;',
+      '',
+      '<b>Sample League Winter 2026</b>',
+      '<i>Playoffs · BO3 · S-tier</i>',
+      '🕒 Mon 30 Nov · 20:40',
+      '',
+      '<i>Source: PandaScore</i>',
+    ].join('\n'));
+    expect(listText('lol', [], 'upcoming')).toContain('No top-tier matches right now.');
   });
 
   it("uses the winner's logo and the game's link button", () => {
