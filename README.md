@@ -3,9 +3,13 @@
 A personal Telegram bot that tells you **the moment a top-tier esports match finishes**, for the games you choose: CS2, Dota 2, League of Legends, Valorant and 10 more. It runs on **Cloudflare Workers** (free plan), so nothing has to run on your own computer.
 
 ```
-🏁 CS2 — match finished
-✅ ALP 2 : 1 Beta Gaming — Sample League · Winter 2026 · Playoffs · BO3 · 30 Nov 20:40
-Source: PandaScore                                            [ HLTV results ]
+🏁 CS2 · MATCH FINISHED
+
+🏆 ALP   2 : 1   Beta Gaming
+Sample League · Winter 2026 · Playoffs · S-tier
+🕒 Mon 30 Nov · 20:40 · BO3
+
+Source: PandaScore                         [ HLTV results ]
 ```
 *(Example from the made-up sample data in `test/fixtures.js`. Real alerts come with the winning team's logo.)*
 

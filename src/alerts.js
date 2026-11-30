@@ -1,6 +1,6 @@
 import { allowedChats } from './access.js';
 import { allChats, claimResult } from './db.js';
-import { alertText, endedAt, linkButton, resultLine, tierOf, winnerLogo } from './format.js';
+import { alertText, endedAt, escapeHtml, linkButton, resultBlock, SOURCE, tierOf, winnerLogo } from './format.js';
 import { GAMES } from './games.js';
 import { fetchMatches } from './pandascore.js';
 import { sendPhotoOrText } from './telegram.js';
@@ -46,7 +46,7 @@ export async function checkAlerts(env, now = new Date()) {
     }
     for (const m of newTopTierResults(matches, now)) {
       const tier = tierOf(m);
-      if (!(await claimResult(env, m.id, game, tier, resultLine(m), endedAt(m).toISOString()))) continue;
+      if (!(await claimResult(env, m.id, game, tier, resultBlock(m), endedAt(m).toISOString()))) continue;
       for (const chat of chats) {
         if (!chat.games.includes(game) || !wantsTier(chat, tier)) continue;
         await sendPhotoOrText(env, chat.chatId, winnerLogo(m), alertText(game, m), linkButton(game));
@@ -60,11 +60,11 @@ export async function checkAlerts(env, now = new Date()) {
 export function digestText(chat, rows) {
   const mine = rows.filter((r) => chat.games.includes(r.game) && wantsTier(chat, r.tier));
   if (!mine.length) return null;
-  const parts = ['☀️ <b>Yesterday\'s top-tier results</b>'];
+  const parts = ['☀️ <b>YESTERDAY\'S TOP-TIER RESULTS</b>'];
   for (const game of chat.games) {
-    const lines = mine.filter((r) => r.game === game).map((r) => r.line);
-    if (lines.length) parts.push('', `<b>${GAMES[game].name}</b>`, ...lines);
+    const blocks = mine.filter((r) => r.game === game).map((r) => r.line);
+    if (blocks.length) parts.push(`━━━━━━━━━━━━━━\n🎮 <b>${escapeHtml(GAMES[game].name.toUpperCase())}</b>`, ...blocks);
   }
-  parts.push('', '<i>Source: PandaScore</i>');
-  return parts.join('\n');
+  parts.push(SOURCE);
+  return parts.join('\n\n');
 }

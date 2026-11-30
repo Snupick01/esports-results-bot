@@ -48,8 +48,8 @@ describe('alerts', () => {
     await ensureChat(env, 333);                             // not on the allowed list: gets nothing
 
     const first = await checkAlerts(env, NOW);
-    const sentTo = telegram.map((t) => `${t.body.chat_id}:${t.body.caption.match(/<b>(.*?)<\/b>/)[1]}`);
-    expect(sentTo.sort()).toEqual(['111:CS2', '111:Dota 2', '222:CS2', '222:CS2']);
+    const sentTo = telegram.map((t) => `${t.body.chat_id}:${t.body.caption.match(/<b>(.*?) · MATCH FINISHED<\/b>/)[1]}`);
+    expect(sentTo.sort()).toEqual(['111:CS2', '111:DOTA 2', '222:CS2', '222:CS2']);
     expect(first.sent).toBe(4);
     expect(telegram[0].method).toBe('sendPhoto');
     expect(telegram[0].body.reply_markup.inline_keyboard[0][0].text).toBe('HLTV results');
@@ -75,9 +75,9 @@ describe('daily recap', () => {
     await sendDigests(env, new Date(NOW.getTime() + 12 * 3600 * 1000));
     expect(telegram).toHaveLength(1);
     const text = telegram[0].body.text;
-    expect(text).toContain("Yesterday's top-tier results");
-    expect(text).toContain('<b>CS2</b>');
-    expect(text.match(/✅/g)).toHaveLength(1);              // the A-tier match is left out by default
+    expect(text).toContain("YESTERDAY'S TOP-TIER RESULTS");
+    expect(text).toContain('🎮 <b>CS2</b>');
+    expect(text.match(/🏆/g)).toHaveLength(1);              // the A-tier match is left out by default
 
     const rows = await resultsSince(env, '2026-11-29T00:00:00Z');
     expect(digestText({ games: ['lol'], includeA: false }, rows)).toBeNull();

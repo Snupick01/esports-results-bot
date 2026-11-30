@@ -1,25 +1,32 @@
 import { describe, expect, it } from 'vitest';
-import { alertText, listText, resultLine, winnerLogo, linkButton } from '../src/format.js';
+import { alertText, listText, resultBlock, winnerLogo, linkButton } from '../src/format.js';
 import { findGame } from '../src/games.js';
 import { match } from './fixtures.js';
 
 describe('formatting', () => {
-  it('shows the score, bolds the winner and escapes HTML', () => {
-    const line = resultLine(match(1));
-    expect(line).toMatch(/^✅ <b>ALP<\/b> 2 : 1 Beta &lt;Gaming&gt; — /);
-    expect(line).toContain('Sample League · Winter 2026 · Playoffs · BO3 · 30 Nov 20:40');
+  it('puts the winner first in bold with the score in monospace, and escapes HTML', () => {
+    const lines = resultBlock(match(1)).split('\n');
+    expect(lines[0]).toBe('🏆 <b>ALP</b>   <code>2 : 1</code>   Beta &lt;Gaming&gt;');
+    expect(lines[1]).toBe('<i>Sample League · Winter 2026 · Playoffs · S-tier</i>');
+    expect(lines[2]).toBe('🕒 Mon 30 Nov · 20:40 · BO3');
+    const away = resultBlock({ ...match(1), winner_id: 2, results: [{ team_id: 1, score: 0 }, { team_id: 2, score: 2 }] });
+    expect(away.split('\n')[0]).toBe('🏆 <b>Beta &lt;Gaming&gt;</b>   <code>2 : 0</code>   ALP');
   });
 
-  it('marks forfeits and upcoming matches', () => {
-    expect(resultLine({ ...match(1), forfeit: true })).toMatch(/^⚠️ ALP vs Beta &lt;Gaming&gt; \(forfeit\)/);
-    expect(resultLine({ ...match(1), status: 'not_started', begin_at: null, scheduled_at: '2026-12-01T12:30:00Z' }))
-      .toMatch(/^🕒 ALP vs .* 01 Dec 13:30$/);
+  it('shows forfeits and upcoming matches clearly', () => {
+    expect(resultBlock({ ...match(1), forfeit: true }).split('\n')[0]).toBe('⚠️ <b>ALP</b> advance — Beta &lt;Gaming&gt; forfeited');
+    const next = resultBlock({ ...match(1), status: 'not_started', end_at: null, begin_at: null, scheduled_at: '2026-12-01T12:30:00Z' });
+    expect(next.split('\n')[0]).toBe('⚔️ <b>ALP</b>  vs  <b>Beta &lt;Gaming&gt;</b>');
+    expect(next.split('\n')[2]).toBe('🗓 Tue 1 Dec · 13:30 · BO3');
   });
 
-  it('builds the alert and list messages with attribution', () => {
+  it('builds the alert and list messages with a header, spacing and attribution', () => {
     const text = alertText('cs2', match(1));
-    expect(text.split('\n')[0]).toBe('🏁 <b>CS2</b> — match finished');
+    expect(text.split('\n')[0]).toBe('🏁 <b>CS2 · MATCH FINISHED</b>');
+    expect(text.split('\n')[1]).toBe('');
     expect(text.endsWith('<i>Source: PandaScore</i>')).toBe(true);
+    const list = listText('lol', [match(1), match(2)], 'past');
+    expect(list.split('\n\n')).toHaveLength(4);             // title, two match blocks, source
     expect(listText('lol', [], 'upcoming')).toContain('Nothing found right now.');
   });
 
