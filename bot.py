@@ -1,6 +1,7 @@
 """Telegram bot: /cs2, /dota2, /valorant show the latest results; /upcoming <game> shows the next matches.
+While it runs, it also checks for newly finished tier-1 matches every minute and posts them to TELEGRAM_CHAT_ID.
 
-Run:  python bot.py   (needs TELEGRAM_BOT_TOKEN and PANDASCORE_TOKEN in the environment or a .env file)
+Run:  python bot.py   (needs TELEGRAM_BOT_TOKEN and PANDASCORE_TOKEN; TELEGRAM_CHAT_ID turns the live alerts on)
 """
 from __future__ import annotations
 
@@ -13,6 +14,7 @@ from telegram.constants import ParseMode
 from telegram.ext import Application, CommandHandler, ContextTypes
 
 import matches
+import notify
 
 logging.basicConfig(format="%(asctime)s %(levelname)s %(message)s", level=logging.INFO)
 log = logging.getLogger("esports-bot")
@@ -71,19 +73,48 @@ async def all_games(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         await _reply(update, game, "past")
 
 
-def main() -> None:
-    load_dotenv()
-    token = os.getenv("TELEGRAM_BOT_TOKEN")
-    if not token:
-        raise SystemExit("Set TELEGRAM_BOT_TOKEN first (see README).")
+async def alert_job(context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Runs every CHECK_EVERY_SECONDS: post newly finished tier-1 matches."""
+    data = context.job.data
+    try:
+        sent = await asyncio.to_thread(
+            notify.run_check, data["token"], data["chat_id"], data["tiers"], data["state_file"]
+        )
+        if sent:
+            log.info("Announced %s new match(es)", sent)
+    except Exception:  # keep the bot alive whatever happens in one check
+        log.exception("Alert check failed")
+
+
+def build_app(token: str) -> Application:
     app = Application.builder().token(token).build()
     app.add_handler(CommandHandler(["start", "help"], start))
     for game in matches.GAMES:
         app.add_handler(CommandHandler(game, game_command(game)))
     app.add_handler(CommandHandler("upcoming", upcoming))
     app.add_handler(CommandHandler("all", all_games))
+
+    chat_id = os.getenv("TELEGRAM_CHAT_ID")
+    if chat_id:
+        every = max(30, int(os.getenv("CHECK_EVERY_SECONDS", "60")))  # 3 API calls per check
+        app.job_queue.run_repeating(
+            alert_job, interval=every, first=10, name="tier1-alerts",
+            data={"token": token, "chat_id": chat_id, "tiers": notify.tiers_from_env(),
+                  "state_file": notify.state_file_from_env()},
+        )
+        log.info("Live tier-1 alerts on: checking every %s seconds", every)
+    else:
+        log.info("TELEGRAM_CHAT_ID is not set, so live alerts are off")
+    return app
+
+
+def main() -> None:
+    load_dotenv()
+    token = os.getenv("TELEGRAM_BOT_TOKEN")
+    if not token:
+        raise SystemExit("Set TELEGRAM_BOT_TOKEN first (see README).")
     log.info("Bot is running. Press Ctrl+C to stop.")
-    app.run_polling()
+    build_app(token).run_polling()
 
 
 if __name__ == "__main__":

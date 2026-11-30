@@ -12,7 +12,7 @@ Source: PandaScore
 
 ## Tier-1 match alerts
 
-Every 30 minutes a GitHub Actions job checks the latest finished matches of the three games and sends one message for each new result from a top-tier tournament:
+While the bot is running, it checks the latest finished CS2, Dota 2 and Valorant matches **every minute** and sends one message for each new result from a top-tier tournament:
 
 ```
 🏁 CS2 — match finished
@@ -20,10 +20,11 @@ Every 30 minutes a GitHub Actions job checks the latest finished matches of the 
 Source: PandaScore
 ```
 
-- "Tier 1" means PandaScore's **S-tier** tournaments. To include A-tier events too, add a repository variable `NOTIFY_TIERS` with the value `s,a` (*Settings → Secrets and variables → Actions → Variables*).
-- The job remembers which matches it already announced (a small state file kept in the Actions cache), so each result is sent once.
-- Messages go to the chat in `TELEGRAM_CHAT_ID`. That can be your private chat with the bot, a group the bot was added to, or a channel where the bot is an admin.
-- GitHub can start scheduled runs a few minutes late, so an alert can arrive 5–40 minutes after the match ends.
+- "Tier 1" means PandaScore's **S-tier** tournaments. Set `NOTIFY_TIERS=s,a` to include A-tier events too.
+- Each result is sent once: the bot remembers announced matches in a small state file, so restarts don't repeat them.
+- Messages go to the chat in `TELEGRAM_CHAT_ID`: your private chat with the bot, a group it was added to, or a channel where it is an admin.
+- One check costs 3 API requests, so a check every minute uses about 180 of PandaScore's free 1,000 requests an hour.
+- To keep it running all the time, see [Run the bot on a server](docs/run-on-a-server.md) (a one-script install as a Linux service). Without a server, the `match alerts` GitHub workflow can do the same check on a schedule, but GitHub allows every 5 minutes at most and often starts scheduled runs late.
 
 ## Commands
 
@@ -40,13 +41,14 @@ Source: PandaScore
 Telegram user ──/cs2──▶ bot.py ──▶ matches.py ──HTTPS──▶ PandaScore API
                            ◀── formatted message ◀──────┘
 
-GitHub Actions (every 30 min) ──▶ notify.py ──▶ matches.py ──▶ new tier-1 results ──▶ Telegram chat
+bot.py (every minute) ──▶ notify.py ──▶ matches.py ──▶ new tier-1 results ──▶ Telegram chat
 GitHub Actions (every morning) ──▶ digest.py ──▶ matches.py ──▶ Telegram chat
 ```
 
 - `matches.py` asks the [PandaScore](https://pandascore.co) API for past or upcoming matches, then turns each match into one line: teams, score, event, best-of and local time. It handles forfeits, draws, unknown opponents ("TBD") and API errors.
-- `bot.py` is the Telegram side (python-telegram-bot). It answers commands and shows a friendly message if the data source is down.
-- `notify.py` finds finished top-tier matches that haven't been announced yet, sends one message per match and remembers their ids. `.github/workflows/match-alerts.yml` runs it every 30 minutes.
+- `bot.py` is the Telegram side (python-telegram-bot). It answers commands, runs the alert check every minute and shows a friendly message if the data source is down.
+- `deploy/install.sh` installs the bot as a service on a Linux server so it runs all the time.
+- `notify.py` finds finished top-tier matches that haven't been announced yet, sends one message per match and remembers their ids. `bot.py` runs it every minute; `.github/workflows/match-alerts.yml` can run it by hand.
 - `digest.py` sends one message with all three games and exits. `.github/workflows/daily-digest.yml` runs it every morning.
 - `tests/` checks the formatting, the alert selection (tier, already sent, too old) and the API calls against made-up sample data, so the tests need no keys or internet. `.github/workflows/tests.yml` runs them on every push.
 
@@ -54,14 +56,14 @@ GitHub Actions (every morning) ──▶ digest.py ──▶ matches.py ──�
 
 1. **Telegram bot token:** in Telegram, open @BotFather, send `/newbot`, follow the steps and copy the token.
 2. **PandaScore token:** create a free account at pandascore.co and copy your API token from the dashboard. The free plan allows 1,000 requests an hour.
-3. **Interactive bot (on your computer):**
+3. **Bot with live alerts (on your computer or a server):**
    ```
    pip install -r requirements.txt
    cp .env.example .env        # then put your two tokens in .env
    python bot.py
    ```
-   Open your bot in Telegram and send `/cs2`. The bot works while the script runs.
-4. **Alerts and daily digest (no computer needed):** in this repository go to *Settings → Secrets and variables → Actions* and add `TELEGRAM_BOT_TOKEN`, `PANDASCORE_TOKEN` and `TELEGRAM_CHAT_ID`. Then open *Actions → match alerts* (or *daily digest*) *→ Run workflow* to test it. To find a chat ID, send your bot a message (or add it to a group and write there) and open `https://api.telegram.org/bot<YOUR_TOKEN>/getUpdates`; group and channel ids start with a minus sign.
+   Open your bot in Telegram and send `/cs2`. Commands and live alerts work while the script runs; to keep it running all the time, use the [server guide](docs/run-on-a-server.md).
+4. **Daily digest (no computer needed):** in this repository go to *Settings → Secrets and variables → Actions* and add `TELEGRAM_BOT_TOKEN`, `PANDASCORE_TOKEN` and `TELEGRAM_CHAT_ID`. Then open *Actions → daily digest → Run workflow* to test it. To find a chat ID, send your bot a message (or add it to a group and write there) and open `https://api.telegram.org/bot<YOUR_TOKEN>/getUpdates`; group and channel ids start with a minus sign.
 
 Tokens live only in `.env` (ignored by Git) or in GitHub secrets. Never commit them.
 
@@ -71,7 +73,9 @@ I designed the bot (what it should answer, how a result line should look, how er
 
 ## Data and terms
 
-Match data comes from the PandaScore API and every message shows "Source: PandaScore", as their terms require. This is a personal, non-commercial project for following matches; it shows results only, not odds. Check PandaScore's terms before posting the data to a public channel.
+Match data comes from the PandaScore API, and every message shows "Source: PandaScore", as their terms require. This repository contains only code: no PandaScore data (the sample matches in `tests/fixtures` are made up).
+
+The bot is meant for personal use: each person who wants it runs their own copy with their own free PandaScore token, and the alerts go to their own chat. It shows results only, not odds. A public bot or channel that serves many people would need PandaScore's permission, or a data source whose licence allows public sharing.
 
 ## Ideas for later
 

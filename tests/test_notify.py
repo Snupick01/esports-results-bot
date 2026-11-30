@@ -73,3 +73,19 @@ def test_skips_quietly_without_secrets(monkeypatch, capsys):
         monkeypatch.delenv(name, raising=False)
     assert notify.main() == 0
     assert "skipping" in capsys.readouterr().out
+
+
+def test_bot_schedules_the_alert_check_when_a_chat_is_set(monkeypatch):
+    import bot
+    monkeypatch.setenv("TELEGRAM_CHAT_ID", "-1001234")
+    monkeypatch.setenv("CHECK_EVERY_SECONDS", "5")   # too low: raised to the 30-second minimum
+    app = bot.build_app("123456:TEST")
+    jobs = app.job_queue.jobs()
+    assert [j.name for j in jobs] == ["tier1-alerts"]
+    assert jobs[0].trigger.interval.total_seconds() == 30
+
+
+def test_bot_without_chat_id_has_no_alert_job(monkeypatch):
+    import bot
+    monkeypatch.delenv("TELEGRAM_CHAT_ID", raising=False)
+    assert bot.build_app("123456:TEST").job_queue.jobs() == ()

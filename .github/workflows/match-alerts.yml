@@ -1,9 +1,12 @@
 name: match alerts
 
+# Live alerts come from bot.py (checks every minute on a server). This workflow is a manual
+# test, or a fallback without a server: uncomment the schedule (GitHub allows every 5 minutes
+# at most and often starts scheduled runs late). Don't run both, or results are sent twice.
 on:
-  schedule:
-    - cron: "*/30 * * * *"  # every 30 minutes (GitHub may start scheduled runs a few minutes late)
   workflow_dispatch:
+  # schedule:
+  #   - cron: "*/10 * * * *"
 
 concurrency:
   group: match-alerts       # never run two checks at the same time

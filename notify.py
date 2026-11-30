@@ -1,6 +1,7 @@
 """Send a Telegram message for every top-tier (tier 1) match that has just finished.
 
-Run on a schedule (see .github/workflows/match-alerts.yml). Each run:
+bot.py runs this check every minute while the bot is running (live alerts).
+It can also run once from the command line or from .github/workflows/match-alerts.yml. Each check:
   1. asks PandaScore for the latest finished CS2, Dota 2 and Valorant matches (3 requests),
   2. keeps the ones from top-tier tournaments that it hasn't announced yet,
   3. sends one message per match and remembers its id in a small state file.
@@ -61,15 +62,8 @@ def send(bot_token: str, chat_id: str, text: str) -> bool:
     return response.status_code == 200
 
 
-def main() -> int:
-    bot_token = os.getenv("TELEGRAM_BOT_TOKEN")
-    chat_id = os.getenv("TELEGRAM_CHAT_ID")
-    if not (bot_token and chat_id and os.getenv("PANDASCORE_TOKEN")):
-        print("Secrets are not set yet; skipping.")
-        return 0
-
-    tiers = {t.strip().lower() for t in (os.getenv("NOTIFY_TIERS") or "s").split(",") if t.strip()}
-    state_file = Path(os.getenv("STATE_FILE", ".state/sent_matches.json"))
+def run_check(bot_token: str, chat_id: str, tiers: set[str], state_file: Path) -> int:
+    """One check: announce new top-tier results, update the state file. Returns how many were sent."""
     previous = load_state(state_file)
     first_run = previous is None
     sent = previous or []
@@ -93,6 +87,25 @@ def main() -> int:
             sent.extend(m["id"] for m in found if m.get("status") == "finished" and m.get("id") not in sent)
 
     save_state(state_file, sent)
+    return announced
+
+
+def tiers_from_env() -> set[str]:
+    return {t.strip().lower() for t in (os.getenv("NOTIFY_TIERS") or "s").split(",") if t.strip()}
+
+
+def state_file_from_env() -> Path:
+    return Path(os.getenv("STATE_FILE", ".state/sent_matches.json"))
+
+
+def main() -> int:
+    bot_token = os.getenv("TELEGRAM_BOT_TOKEN")
+    chat_id = os.getenv("TELEGRAM_CHAT_ID")
+    if not (bot_token and chat_id and os.getenv("PANDASCORE_TOKEN")):
+        print("Secrets are not set yet; skipping.")
+        return 0
+    tiers = tiers_from_env()
+    announced = run_check(bot_token, chat_id, tiers, state_file_from_env())
     print(f"Announced {announced} new match(es); tiers: {','.join(sorted(tiers))}.")
     return 0
 
