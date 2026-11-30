@@ -10,8 +10,8 @@ import logging
 import os
 
 from telegram import Update
-from telegram.constants import ParseMode
-from telegram.ext import Application, CommandHandler, ContextTypes
+from telegram.constants import ChatMemberStatus, ChatType, ParseMode
+from telegram.ext import Application, ChatMemberHandler, CommandHandler, ContextTypes, MessageHandler, filters
 
 import matches
 import notify
@@ -26,6 +26,25 @@ HELP = (
     "/all — latest results for all three games\n\n"
     "Times are shown in Prague time. Data: PandaScore."
 )
+
+
+PRIVATE_REPLY = "This is a private bot. You can run your own copy: github.com/Snupick01/esports-results-bot"
+
+
+def allowed_chat_ids() -> set[int]:
+    """Chats the bot may talk to: TELEGRAM_CHAT_ID plus any ids in ALLOWED_CHAT_IDS (comma-separated)."""
+    raw = ",".join(filter(None, [os.getenv("TELEGRAM_CHAT_ID"), os.getenv("ALLOWED_CHAT_IDS")]))
+    ids = set()
+    for part in raw.split(","):
+        part = part.strip()
+        if part.lstrip("-").isdigit():
+            ids.add(int(part))
+    return ids
+
+
+def should_leave(chat_type: str, chat_id: int, allowed: set[int]) -> bool:
+    """True when someone added the bot to a group or channel that isn't on the allowed list."""
+    return chat_type in (ChatType.GROUP, ChatType.SUPERGROUP, ChatType.CHANNEL) and chat_id not in allowed
 
 
 def load_dotenv(path: str = ".env") -> None:
@@ -73,6 +92,20 @@ async def all_games(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         await _reply(update, game, "past")
 
 
+async def not_allowed(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    if update.effective_chat and update.effective_chat.type == ChatType.PRIVATE:
+        await update.effective_message.reply_text(PRIVATE_REPLY)
+
+
+async def left_unwanted_group(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """If someone adds the bot to a group or channel that isn't allowed, leave it at once."""
+    change = update.my_chat_member
+    joined = change.new_chat_member.status in (ChatMemberStatus.MEMBER, ChatMemberStatus.ADMINISTRATOR)
+    if joined and should_leave(change.chat.type, change.chat.id, context.bot_data["allowed"]):
+        log.info("Leaving chat %s (%s): not on the allowed list", change.chat.id, change.chat.type)
+        await context.bot.leave_chat(change.chat.id)
+
+
 async def alert_job(context: ContextTypes.DEFAULT_TYPE) -> None:
     """Runs every CHECK_EVERY_SECONDS: post newly finished tier-1 matches."""
     data = context.job.data
@@ -88,11 +121,19 @@ async def alert_job(context: ContextTypes.DEFAULT_TYPE) -> None:
 
 def build_app(token: str) -> Application:
     app = Application.builder().token(token).build()
-    app.add_handler(CommandHandler(["start", "help"], start))
+    allowed = allowed_chat_ids()
+    app.bot_data["allowed"] = allowed
+    if not allowed:
+        log.warning("No TELEGRAM_CHAT_ID or ALLOWED_CHAT_IDS set: the bot will answer nobody")
+    mine = filters.Chat(chat_id=allowed) if allowed else filters.Chat(chat_id=[])  # personal bot: only these chats
+
+    app.add_handler(CommandHandler(["start", "help"], start, filters=mine))
     for game in matches.GAMES:
-        app.add_handler(CommandHandler(game, game_command(game)))
-    app.add_handler(CommandHandler("upcoming", upcoming))
-    app.add_handler(CommandHandler("all", all_games))
+        app.add_handler(CommandHandler(game, game_command(game), filters=mine))
+    app.add_handler(CommandHandler("upcoming", upcoming, filters=mine))
+    app.add_handler(CommandHandler("all", all_games, filters=mine))
+    app.add_handler(MessageHandler(filters.ALL & ~mine, not_allowed))   # everyone else
+    app.add_handler(ChatMemberHandler(left_unwanted_group, ChatMemberHandler.MY_CHAT_MEMBER))
 
     chat_id = os.getenv("TELEGRAM_CHAT_ID")
     if chat_id:
@@ -114,7 +155,7 @@ def main() -> None:
     if not token:
         raise SystemExit("Set TELEGRAM_BOT_TOKEN first (see README).")
     log.info("Bot is running. Press Ctrl+C to stop.")
-    build_app(token).run_polling()
+    build_app(token).run_polling(allowed_updates=Update.ALL_TYPES)
 
 
 if __name__ == "__main__":

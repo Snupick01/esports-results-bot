@@ -35,6 +35,10 @@ Source: PandaScore
 | `/all` | Latest results for all three games |
 | `/help` | The list above |
 
+## A personal bot
+
+The bot only answers the chats you allow: `TELEGRAM_CHAT_ID` (your own chat) plus any ids in `ALLOWED_CHAT_IDS`. Anyone else who finds it gets "This is a private bot" and no data, and if someone adds it to a group or channel that isn't allowed, it leaves straight away. For a second lock, open @BotFather → `/mybots` → your bot → *Bot Settings* → *Allow Groups?* → *Turn groups off*.
+
 ## How it works
 
 ```

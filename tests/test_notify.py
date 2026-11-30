@@ -89,3 +89,21 @@ def test_bot_without_chat_id_has_no_alert_job(monkeypatch):
     import bot
     monkeypatch.delenv("TELEGRAM_CHAT_ID", raising=False)
     assert bot.build_app("123456:TEST").job_queue.jobs() == ()
+
+
+def test_only_allowed_chats_are_served(monkeypatch):
+    import bot
+    monkeypatch.setenv("TELEGRAM_CHAT_ID", "111")
+    monkeypatch.setenv("ALLOWED_CHAT_IDS", "222, -100333, nonsense")
+    assert bot.allowed_chat_ids() == {111, 222, -100333}
+    monkeypatch.delenv("TELEGRAM_CHAT_ID")
+    monkeypatch.delenv("ALLOWED_CHAT_IDS")
+    assert bot.allowed_chat_ids() == set()
+
+
+def test_bot_leaves_groups_it_was_not_invited_to():
+    import bot
+    assert bot.should_leave("supergroup", -100999, {111}) is True
+    assert bot.should_leave("channel", -100999, {111}) is True
+    assert bot.should_leave("group", -100999, {111, -100999}) is False
+    assert bot.should_leave("private", 555, {111}) is False

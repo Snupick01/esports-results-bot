@@ -19,7 +19,8 @@ The first run creates a `.env` file and stops. Open it with `nano .env`, fill in
 |---|---|
 | `TELEGRAM_BOT_TOKEN` | Token from @BotFather |
 | `PANDASCORE_TOKEN` | Token from your PandaScore dashboard |
-| `TELEGRAM_CHAT_ID` | The chat, group or channel that gets the alerts |
+| `TELEGRAM_CHAT_ID` | Your own chat ID: alerts go here, and only this chat can use the bot |
+| `ALLOWED_CHAT_IDS` | Optional: other chat IDs allowed to use the bot, comma-separated |
 | `CHECK_EVERY_SECONDS` | How often to check (60 by default, 30 at least) |
 | `NOTIFY_TIERS` | `s` for S-tier only, `s,a` to add A-tier events |
 
