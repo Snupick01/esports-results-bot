@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { handleUpdate, settingsKeyboard } from '../src/commands.js';
 import { getChat } from '../src/db.js';
-import worker from '../src/index.js';
+import worker, { sameSecret } from '../src/index.js';
 import { fakeD1 } from './fake-d1.js';
 import { match } from './fixtures.js';
 
@@ -63,6 +63,23 @@ describe('commands', () => {
     expect(telegram.at(-1).body.text).toContain('I don\'t know the time zone');
   });
 
+  it('ignores forged button data such as __proto__', async () => {
+    const { env } = setup();
+    await handleUpdate(env, msg(111, '/start'));
+    for (const data of ['g:__proto__', 'g:constructor', 'r:__proto__', 'z:Not/AZone']) {
+      await handleUpdate(env, { callback_query: { id: 'q', data, message: { message_id: 5, chat: { id: 111 } } } });
+    }
+    const chat = await getChat(env, 111);
+    expect(chat.games).toEqual(['cs2', 'dota2', 'lol', 'valorant']);
+    expect(chat.tz).toBe('Europe/Prague');
+  });
+
+  it('escapes what the user typed before echoing it', async () => {
+    const { env, telegram } = setup();
+    await handleUpdate(env, msg(111, '/timezone <b>x</b>'));
+    expect(telegram.at(-1).body.text).toContain('&lt;b&gt;x&lt;/b&gt;');
+  });
+
   it('/results cs2 shows only top-tier matches', async () => {
     const { env, telegram } = setup({ csgo: [match(1), match(2, { tier: 'c' })] });
     await handleUpdate(env, msg(111, '/results cs'));
@@ -72,6 +89,7 @@ describe('commands', () => {
     expect(asked.pathname).toBe('/csgo/matches/past');
     expect(asked.searchParams.get('sort')).toBe('-end_at');
     expect(asked.searchParams.get('filter[status]')).toBe('finished');
+    expect(asked.searchParams.get('per_page')).toBe('100');
     expect(text.match(/<code>2 : 1<\/code>/g)).toHaveLength(1);
   });
 
@@ -103,6 +121,18 @@ describe('webhook', () => {
     const { env } = setup();
     const res = await worker.fetch(new Request('https://bot.example/telegram', { method: 'POST', body: '{}' }), env, { waitUntil() {} });
     expect(res.status).toBe(403);
+  });
+
+  it('answers 400 to a body that is not JSON, and compares secrets exactly', async () => {
+    const { env } = setup();
+    const req = new Request('https://bot.example/telegram', {
+      method: 'POST', body: 'not json', headers: { 'X-Telegram-Bot-Api-Secret-Token': 's3cret' },
+    });
+    expect((await worker.fetch(req, env, { waitUntil() {} })).status).toBe(400);
+    expect(sameSecret('s3cret', 's3cret')).toBe(true);
+    expect(sameSecret('s3creT', 's3cret')).toBe(false);
+    expect(sameSecret('', '')).toBe(false);
+    expect(sameSecret(null, 's3cret')).toBe(false);
   });
 
   it('accepts Telegram updates with the secret header', async () => {

@@ -17,7 +17,10 @@ export async function fetchMatches(env, gameKey, kind = 'past', perPage = 10) {
   if (kind === 'past') url.searchParams.set('filter[status]', 'finished');
   let res;
   try {
-    res = await fetch(url, { headers: { Authorization: `Bearer ${env.PANDASCORE_TOKEN}`, Accept: 'application/json' } });
+    res = await fetch(url, {
+      headers: { Authorization: `Bearer ${env.PANDASCORE_TOKEN}`, Accept: 'application/json' },
+      signal: AbortSignal.timeout(8000),   // a slow answer must not hold up the minute's run
+    });
   } catch (err) {
     throw new ApiError(`PandaScore unreachable: ${err.message}`);
   }

@@ -3,7 +3,7 @@ import { DEFAULT_TZ } from './timezones.js';
 
 const toChat = (row) => row && {
   chatId: row.chat_id,
-  games: row.games.split(',').filter((g) => g in GAMES),
+  games: row.games.split(',').filter((g) => Object.hasOwn(GAMES, g)),
   includeA: row.include_a === 1,
   digest: row.digest === 1,
   tz: row.tz || DEFAULT_TZ,
@@ -25,13 +25,26 @@ export async function saveChat(env, chat) {
     .bind(chat.games.join(','), chat.includeA ? 1 : 0, chat.digest ? 1 : 0, chat.tz || DEFAULT_TZ, chat.chatId).run();
 }
 
-export async function markRecapSent(env, chatId, localDate) {
-  await env.DB.prepare('UPDATE chats SET last_recap = ? WHERE chat_id = ?').bind(localDate, chatId).run();
+// Mark today's recap as taken; true only for the run that changed the row, so two runs can't both send it.
+export async function claimRecap(env, chatId, localDate) {
+  const res = await env.DB.prepare(
+    'UPDATE chats SET last_recap = ? WHERE chat_id = ? AND (last_recap IS NULL OR last_recap <> ?)',
+  ).bind(localDate, chatId, localDate).run();
+  return res.meta.changes === 1;
+}
+
+export async function releaseRecap(env, chatId, previous) {
+  await env.DB.prepare('UPDATE chats SET last_recap = ? WHERE chat_id = ?').bind(previous ?? null, chatId).run();
 }
 
 export async function allChats(env) {
   const { results } = await env.DB.prepare('SELECT * FROM chats').all();
   return results.map(toChat);
+}
+
+export async function knownResultIds(env, sinceIso) {
+  const { results } = await env.DB.prepare('SELECT match_id FROM results WHERE ended_at >= ?').bind(sinceIso).all();
+  return new Set(results.map((r) => r.match_id));
 }
 
 // Record a result once. Returns true only the first time, so a match is never announced twice.

@@ -94,7 +94,7 @@ export const footer = (tz, date = new Date()) => `<i>Times in ${escapeHtml(zoneL
 
 export function listText(gameKey, matches, kind, tz = DEFAULT_TZ, now = new Date()) {
   const title = `🎮 <b>${escapeHtml(GAMES[gameKey].name.toUpperCase())} — ${kind === 'past' ? 'RESULTS' : 'UPCOMING'}</b>`;
-  if (!matches.length) return `${title}\n\nNo top-tier ${kind === 'past' ? 'results' : 'matches'} right now.\n\n${SOURCE}`;
+  if (!matches.length) return `${title}\n\nNo top-tier ${kind === 'past' ? 'results among the latest 100 matches' : 'matches among the next 100 scheduled'}.\n\n${SOURCE}`;
   return [title, groupedMatches(matches, kind, tz), footer(tz, now)].join('\n\n');
 }
 

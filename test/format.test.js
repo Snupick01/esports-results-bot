@@ -65,7 +65,7 @@ describe('formatting', () => {
       '',
       '<i>Source: PandaScore</i>',
     ].join('\n'));
-    expect(listText('lol', [], 'upcoming')).toContain('No top-tier matches right now.');
+    expect(listText('lol', [], 'upcoming')).toContain('No top-tier matches among the next 100 scheduled.');
   });
 
   it("uses the winner's logo and the game's link button", () => {

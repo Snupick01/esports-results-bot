@@ -1,6 +1,6 @@
 import { isAllowed } from './access.js';
 import { ensureChat, getChat, saveChat } from './db.js';
-import { listText } from './format.js';
+import { escapeHtml, listText } from './format.js';
 import { findGame, GAMES } from './games.js';
 import { fetchMatches } from './pandascore.js';
 import { wantsTier } from './alerts.js';
@@ -58,7 +58,7 @@ function pickGameKeyboard(chat, kind) {
 
 async function sendList(env, chat, game, kind) {
   try {
-    const found = await fetchMatches(env, game, kind === 'r' ? 'past' : 'upcoming', 50);
+    const found = await fetchMatches(env, game, kind === 'r' ? 'past' : 'upcoming', 100);
     const top = found.filter((m) => wantsTier(chat, tierOf(m))).slice(0, 5);
     await sendText(env, chat.chatId, listText(game, top, kind === 'r' ? 'past' : 'upcoming', chat.tz));
   } catch (err) {
@@ -90,9 +90,9 @@ async function onMessage(env, message) {
     const zone = args.join('');
     if (zone && isValidZone(zone)) {
       await saveChat(env, { ...chat, tz: zone });
-      await sendText(env, chatId, `🕒 Times are now shown in <b>${zoneLabel(zone)}</b> (${zone}).`);
+      await sendText(env, chatId, `🕒 Times are now shown in <b>${escapeHtml(zoneLabel(zone))}</b> (${escapeHtml(zone)}).`);
     } else {
-      const hint = zone ? `I don't know the time zone "${zone}". ` : '';
+      const hint = zone ? `I don't know the time zone "${escapeHtml(zone)}". ` : '';
       await sendText(env, chatId, `${hint}Pick your time zone, or type one like <code>/timezone Europe/Warsaw</code>:`, zoneKeyboard(chat));
     }
   } else if (command === 'results' || command === 'upcoming') {
@@ -128,10 +128,10 @@ async function onCallback(env, query) {
     return showKeyboard(settingsKeyboard(chat));
   }
   if (kind === 'r' || kind === 'u') {
-    if (game in GAMES) await sendList(env, chat, game, kind);
+    if (Object.hasOwn(GAMES, game)) await sendList(env, chat, game, kind);
     return;
   }
-  if (kind === 'g' && game in GAMES) {
+  if (kind === 'g' && Object.hasOwn(GAMES, game)) {
     chat.games = chat.games.includes(game) ? chat.games.filter((g) => g !== game) : [...chat.games, game];
   } else if (kind === 't') {
     chat.includeA = !chat.includeA;

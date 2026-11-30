@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { checkAlerts, digestText, gamesForThisRun, MAX_GAMES_PER_RUN, newTopTierResults, sendDueRecaps } from '../src/alerts.js';
-import { ensureChat, resultsSince, saveChat } from '../src/db.js';
+import { checkAlerts, gamesForThisRun, MAX_ALERTS_PER_RUN, MAX_GAMES_PER_RUN, MAX_MESSAGE, newTopTierResults, recapMessages, sendDueRecaps, splitMessage } from '../src/alerts.js';
+import { ensureChat, getChat, resultsSince, saveChat } from '../src/db.js';
 import { fakeD1 } from './fake-d1.js';
 import { match, NOW } from './fixtures.js';
 
-function setup(pandascore) {
+function setup(pandascore, { telegramOk = () => true } = {}) {
   const env = { DB: fakeD1(), TELEGRAM_BOT_TOKEN: 't', PANDASCORE_TOKEN: 'p', ALLOWED_CHAT_IDS: '111, 222' };
   const telegram = [];
   vi.stubGlobal('fetch', vi.fn(async (url, init) => {
@@ -13,10 +13,19 @@ function setup(pandascore) {
       const slug = new URL(u).pathname.split('/')[1];
       return new Response(JSON.stringify(pandascore[slug] || []), { status: 200 });
     }
-    telegram.push({ method: u.split('/').pop(), body: JSON.parse(init.body) });
-    return new Response(JSON.stringify({ ok: true }), { status: 200 });
+    const call = { method: u.split('/').pop(), body: JSON.parse(init.body) };
+    telegram.push(call);
+    return new Response(JSON.stringify({ ok: telegramOk(call) }), { status: 200 });
   }));
   return { env, telegram };
+}
+
+// Count the SQL statements a run sends to the database.
+function countQueries(env) {
+  const seen = [];
+  const prepare = env.DB.prepare.bind(env.DB);
+  env.DB.prepare = (sql) => { seen.push(sql); return prepare(sql); };
+  return seen;
 }
 
 afterEach(() => vi.unstubAllGlobals());
@@ -58,9 +67,40 @@ describe('alerts', () => {
     expect(me.games).toContain('cs2');
   });
 
+  it('costs one database read on a quiet minute: known results are not written again', async () => {
+    const { env } = setup({ csgo: [match(10), match(11)] });
+    await ensureChat(env, 111);
+    await checkAlerts(env, NOW);
+    const seen = countQueries(env);
+    await checkAlerts(env, NOW);
+    expect(seen.filter((q) => q.startsWith('INSERT'))).toHaveLength(0);
+    expect(seen).toHaveLength(2);                             // the chats, then the recorded result ids
+  });
+
+  it('sends at most a fixed number of alerts per run and the rest a minute later', async () => {
+    const many = Array.from({ length: MAX_ALERTS_PER_RUN + 3 }, (_, i) => match(100 + i, { minutesAgo: 10 + i }));
+    const { env, telegram } = setup({ csgo: many });
+    await ensureChat(env, 111);
+    const first = await checkAlerts(env, NOW);
+    expect(first).toMatchObject({ sent: MAX_ALERTS_PER_RUN, deferred: 3 });
+    const second = await checkAlerts(env, new Date(NOW.getTime() + 60000));
+    expect(second).toMatchObject({ sent: 3, deferred: 0 });
+    expect(new Set(telegram.map((t) => t.body.caption)).size).toBe(MAX_ALERTS_PER_RUN + 3);   // each match sent once
+    expect(telegram).toHaveLength(MAX_ALERTS_PER_RUN + 3);
+  });
+
+  it('records results older than an hour for the recap without alerting (no burst after a deploy)', async () => {
+    const { env, telegram } = setup({ csgo: [match(10, { minutesAgo: 150 }), match(11, { minutesAgo: 20 })] });
+    await ensureChat(env, 111);
+    const res = await checkAlerts(env, NOW);
+    expect(res.sent).toBe(1);
+    expect(telegram).toHaveLength(1);
+    expect((await resultsSince(env, '2026-11-30T00:00:00Z')).map((r) => r.match_id).sort()).toEqual([10, 11]);
+  });
+
   it('does nothing without tokens', async () => {
     const { env } = setup({});
-    expect(await checkAlerts({ ...env, PANDASCORE_TOKEN: '' }, NOW)).toEqual({ checked: 0, sent: 0 });
+    expect(await checkAlerts({ ...env, PANDASCORE_TOKEN: '' }, NOW)).toEqual({ checked: 0, sent: 0, deferred: 0 });
   });
 });
 
@@ -77,7 +117,7 @@ describe('daily recap', () => {
     expect(await sendDueRecaps(env, nineInPrague)).toBe(1);
     expect(telegram.map((t) => t.body.chat_id)).toEqual([111]);
     const text = telegram[0].body.text;
-    expect(text).toContain("YESTERDAY'S TOP-TIER RESULTS");
+    expect(text).toContain('TOP-TIER RESULTS, LAST 24 HOURS');
     expect(text).toContain('🎮 <b>CS2</b>');
     expect(text).toContain('🏆 <b>Sample League Winter 2026</b>');
     expect(text.match(/<code>2 : 1<\/code>/g)).toHaveLength(1);   // the A-tier match is left out by default
@@ -87,6 +127,45 @@ describe('daily recap', () => {
     expect(prague.tz).toBe('Europe/Prague');
 
     const rows = await resultsSince(env, '2026-11-29T00:00:00Z');
-    expect(digestText({ games: ['lol'], includeA: false, tz: 'UTC' }, rows)).toBeNull();
+    expect(recapMessages({ games: ['lol'], includeA: false, tz: 'UTC' }, rows)).toEqual([]);
+  });
+
+  it('two overlapping runs send it only once', async () => {
+    const { env, telegram } = setup({ csgo: [match(10)] });
+    await ensureChat(env, 111);
+    await checkAlerts(env, NOW);
+    telegram.length = 0;
+    const at = new Date('2026-12-01T08:05:00Z');
+    const [a, b] = await Promise.all([sendDueRecaps(env, at), sendDueRecaps(env, at)]);
+    expect(a + b).toBe(1);
+    expect(telegram).toHaveLength(1);
+  });
+
+  it('is retried next minute if Telegram rejected it', async () => {
+    let fail = true;
+    const { env, telegram } = setup({ csgo: [match(10)] }, { telegramOk: (c) => !(fail && c.method === 'sendMessage') });
+    await ensureChat(env, 111);
+    await checkAlerts(env, NOW);
+    expect(await sendDueRecaps(env, new Date('2026-12-01T08:05:00Z'))).toBe(0);
+    expect((await getChat(env, 111)).lastRecap).toBeNull();
+    fail = false;
+    expect(await sendDueRecaps(env, new Date('2026-12-01T08:06:00Z'))).toBe(1);
+    expect(telegram.filter((t) => t.method === 'sendMessage')).toHaveLength(2);
+  });
+
+  it("splits a long recap into messages under Telegram's limit", () => {
+    const rows = [];
+    for (const game of ['cs2', 'dota2', 'lol', 'valorant']) {
+      for (let i = 0; i < 40; i += 1) {
+        const m = { ...match(1000 + rows.length), league: { name: `League ${i}` } };
+        rows.push({ game, tier: 's', line: '', data: JSON.stringify(m), ended_at: m.end_at });
+      }
+    }
+    const messages = recapMessages({ games: ['cs2', 'dota2', 'lol', 'valorant'], includeA: false, tz: 'Europe/Prague' }, rows, NOW);
+    expect(messages.length).toBeGreaterThan(1);
+    for (const m of messages) expect(m.length).toBeLessThanOrEqual(MAX_MESSAGE);
+    expect(messages.join('\n').match(/<code>2 : 1<\/code>/g)).toHaveLength(160);
+    expect(messages.at(-1)).toContain('Source: PandaScore');
+    expect(splitMessage('a\nb\nc', 3)).toEqual(['a\nb', 'c']);
   });
 });
