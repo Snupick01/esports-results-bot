@@ -1,6 +1,6 @@
 # Esports Results Bot
 
-A Telegram bot that shows the latest results and upcoming matches for **CS2, Dota 2 and Valorant**, in Prague time. It can also post a short daily digest to a Telegram chat through GitHub Actions, so no server has to stay on.
+A Telegram bot for **CS2, Dota 2 and Valorant**. It posts the result of every **tier-1 match** as soon as it finishes, answers commands with the latest results and upcoming matches (in Prague time), and can post a short daily digest. The alerts and the digest run on GitHub Actions, so no server has to stay on.
 
 ```
 🎮 CS2 — latest results
@@ -9,6 +9,21 @@ A Telegram bot that shows the latest results and upcoming matches for **CS2, Dot
 Source: PandaScore
 ```
 *(Example output from the sample data in `tests/fixtures`. The teams are made up.)*
+
+## Tier-1 match alerts
+
+Every 30 minutes a GitHub Actions job checks the latest finished matches of the three games and sends one message for each new result from a top-tier tournament:
+
+```
+🏁 CS2 — match finished
+✅ ALP 2 : 0 BET — Sample League · Playoffs · BO3 · 30 Nov 20:40
+Source: PandaScore
+```
+
+- "Tier 1" means PandaScore's **S-tier** tournaments. To include A-tier events too, add a repository variable `NOTIFY_TIERS` with the value `s,a` (*Settings → Secrets and variables → Actions → Variables*).
+- The job remembers which matches it already announced (a small state file kept in the Actions cache), so each result is sent once.
+- Messages go to the chat in `TELEGRAM_CHAT_ID`. That can be your private chat with the bot, a group the bot was added to, or a channel where the bot is an admin.
+- GitHub can start scheduled runs a few minutes late, so an alert can arrive 5–40 minutes after the match ends.
 
 ## Commands
 
@@ -25,13 +40,15 @@ Source: PandaScore
 Telegram user ──/cs2──▶ bot.py ──▶ matches.py ──HTTPS──▶ PandaScore API
                            ◀── formatted message ◀──────┘
 
+GitHub Actions (every 30 min) ──▶ notify.py ──▶ matches.py ──▶ new tier-1 results ──▶ Telegram chat
 GitHub Actions (every morning) ──▶ digest.py ──▶ matches.py ──▶ Telegram chat
 ```
 
 - `matches.py` asks the [PandaScore](https://pandascore.co) API for past or upcoming matches, then turns each match into one line: teams, score, event, best-of and local time. It handles forfeits, draws, unknown opponents ("TBD") and API errors.
 - `bot.py` is the Telegram side (python-telegram-bot). It answers commands and shows a friendly message if the data source is down.
+- `notify.py` finds finished top-tier matches that haven't been announced yet, sends one message per match and remembers their ids. `.github/workflows/match-alerts.yml` runs it every 30 minutes.
 - `digest.py` sends one message with all three games and exits. `.github/workflows/daily-digest.yml` runs it every morning.
-- `tests/` checks the formatting and the API calls against saved sample data, so the tests need no keys or internet. `.github/workflows/tests.yml` runs them on every push.
+- `tests/` checks the formatting, the alert selection (tier, already sent, too old) and the API calls against made-up sample data, so the tests need no keys or internet. `.github/workflows/tests.yml` runs them on every push.
 
 ## Run it yourself
 
@@ -44,7 +61,7 @@ GitHub Actions (every morning) ──▶ digest.py ──▶ matches.py ──�
    python bot.py
    ```
    Open your bot in Telegram and send `/cs2`. The bot works while the script runs.
-4. **Daily digest (no computer needed):** in this repository go to *Settings → Secrets and variables → Actions* and add `TELEGRAM_BOT_TOKEN`, `PANDASCORE_TOKEN` and `TELEGRAM_CHAT_ID`. Then open *Actions → daily digest → Run workflow* to test it. To find your chat ID, send your bot any message and open `https://api.telegram.org/bot<YOUR_TOKEN>/getUpdates`.
+4. **Alerts and daily digest (no computer needed):** in this repository go to *Settings → Secrets and variables → Actions* and add `TELEGRAM_BOT_TOKEN`, `PANDASCORE_TOKEN` and `TELEGRAM_CHAT_ID`. Then open *Actions → match alerts* (or *daily digest*) *→ Run workflow* to test it. To find a chat ID, send your bot a message (or add it to a group and write there) and open `https://api.telegram.org/bot<YOUR_TOKEN>/getUpdates`; group and channel ids start with a minus sign.
 
 Tokens live only in `.env` (ignored by Git) or in GitHub secrets. Never commit them.
 
@@ -58,6 +75,7 @@ Match data comes from the PandaScore API and every message shows "Source: PandaS
 
 ## Ideas for later
 
+- `/subscribe` so any group can switch alerts on for itself (needs the bot running all the time on a server)
 - `/team <name>` to follow one team
 - Live scores for matches in progress (`/live`)
 - A free Dota 2 fallback through the OpenDota API

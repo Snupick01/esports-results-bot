@@ -117,3 +117,25 @@ def build_message(game: str, matches: list[dict], kind: str = "past") -> str:
 
 def now_utc() -> datetime:
     return datetime.now(timezone.utc)
+
+
+def match_tier(match: dict) -> str:
+    """PandaScore rates every tournament: s (top), a, b, c, d. Missing -> ''."""
+    return str((match.get("tournament") or {}).get("tier") or "").lower()
+
+
+def ended_at(match: dict) -> datetime | None:
+    value = match.get("end_at") or match.get("begin_at")
+    if not value:
+        return None
+    return datetime.fromisoformat(value.replace("Z", "+00:00"))
+
+
+def format_alert(game: str, match: dict) -> str:
+    """Message sent when a top-tier match has just finished."""
+    title = GAMES[game][0]
+    return "\n".join([
+        f"🏁 <b>{title}</b> — match finished",
+        format_match(match),
+        "<i>Source: PandaScore</i>",
+    ])

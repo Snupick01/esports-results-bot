@@ -1,0 +1,32 @@
+name: match alerts
+
+on:
+  schedule:
+    - cron: "*/30 * * * *"  # every 30 minutes (GitHub may start scheduled runs a few minutes late)
+  workflow_dispatch:
+
+concurrency:
+  group: match-alerts       # never run two checks at the same time
+  cancel-in-progress: false
+
+jobs:
+  alerts:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt
+      # Remember which matches were already announced between runs.
+      - uses: actions/cache@v4
+        with:
+          path: .state
+          key: match-alerts-state-${{ github.run_id }}
+          restore-keys: match-alerts-state-
+      - run: python notify.py
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          PANDASCORE_TOKEN: ${{ secrets.PANDASCORE_TOKEN }}
+          NOTIFY_TIERS: ${{ vars.NOTIFY_TIERS || 's' }}
